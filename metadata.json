@@ -1,0 +1,6 @@
+{
+  "name": "DOCTOR-JI MEDICAL",
+  "description": "Your Doctor, Just a Tap Away – Anytime, Anywhere. AI-powered healthcare guidance, online doctor consultations, medicine packaging scanner, pharmacy ordering, emergency assistance, and daily health tips.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

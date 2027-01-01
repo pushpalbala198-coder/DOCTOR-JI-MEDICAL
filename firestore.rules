@@ -1,0 +1,252 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function hasValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'phone', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && hasValidStr(data.displayName, 1, 100)
+        && hasValidStr(data.email, 3, 200)
+        && (!('phone' in data) || hasValidStr(data.phone, 0, 24))
+        && (data.preferredLanguage in ['en', 'hi'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data, userId) {
+      return data.keys().hasAll(['ownerId', 'doctorId', 'doctorName', 'specialty', 'fee', 'date', 'slot', 'mode', 'reason', 'status', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'doctorId', 'doctorName', 'specialty', 'fee', 'date', 'slot', 'mode', 'reason', 'status', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.doctorId)
+        && hasValidStr(data.doctorName, 1, 120)
+        && hasValidStr(data.specialty, 1, 100)
+        && data.fee is number && data.fee >= 0 && data.fee <= 50000
+        && hasValidStr(data.date, 8, 20)
+        && hasValidStr(data.slot, 3, 40)
+        && (data.mode in ['video', 'audio', 'clinic'])
+        && hasValidStr(data.reason, 0, 500)
+        && (data.status in ['requested', 'cancelled', 'completed'])
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedicineOrder(data, userId) {
+      return data.keys().hasAll(['ownerId', 'customerName', 'phone', 'address', 'subtotal', 'deliveryFee', 'total', 'itemCount', 'itemsSummary', 'requiresPrescription', 'prescriptionFileName', 'status', 'isDemo', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'customerName', 'phone', 'address', 'subtotal', 'deliveryFee', 'total', 'itemCount', 'itemsSummary', 'requiresPrescription', 'prescriptionFileName', 'status', 'isDemo', 'createdAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && hasValidStr(data.customerName, 1, 120)
+        && hasValidStr(data.phone, 6, 24)
+        && hasValidStr(data.address, 5, 400)
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 500000
+        && data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 5000
+        && data.total is number && data.total >= 0 && data.total <= 505000
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 100
+        && hasValidStr(data.itemsSummary, 1, 1000)
+        && data.requiresPrescription is bool
+        && hasValidStr(data.prescriptionFileName, 0, 200)
+        && (!data.requiresPrescription || data.prescriptionFileName.size() >= 1)
+        && (data.status in ['pending_verification', 'demo_placed', 'cancelled'])
+        && data.isDemo is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSavedTip(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'category', 'summary', 'details', 'source', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'category', 'summary', 'details', 'source', 'createdAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && hasValidStr(data.title, 1, 160)
+        && hasValidStr(data.category, 1, 60)
+        && hasValidStr(data.summary, 1, 400)
+        && hasValidStr(data.details, 1, 2000)
+        && (data.source in ['curated', 'ai'])
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatSession(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'language', 'lastMessage', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'language', 'lastMessage', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && hasValidStr(data.title, 1, 140)
+        && (data.language in ['en', 'hi'])
+        && hasValidStr(data.lastMessage, 0, 300)
+        && data.messageCount is number && data.messageCount >= 0 && data.messageCount <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'role', 'content', 'createdAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (data.role in ['user', 'assistant'])
+        && hasValidStr(data.content, 1, 6000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactSubmission(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'subject', 'message', 'createdAt'])
+        && hasValidStr(data.name, 1, 120)
+        && hasValidStr(data.email, 3, 200)
+        && hasValidStr(data.subject, 1, 160)
+        && hasValidStr(data.message, 5, 2000)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Private patient profile (strictly owner-only PII isolation)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'preferredLanguage', 'updatedAt']);
+      allow delete: if false;
+
+      // Patient appointments
+      match /appointments/{appointmentId} {
+        allow get: if isOwner(userId) && isValidId(appointmentId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(appointmentId)
+          && isValidAppointment(incoming(), userId)
+          && incoming().status == 'requested'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(appointmentId)
+          && isValidAppointment(incoming(), userId)
+          && existing().status == 'requested'
+          && incoming().status == 'cancelled'
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(appointmentId);
+      }
+
+      // Patient medicine orders (prescription check enforced on server rule level!)
+      match /orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(orderId)
+          && isValidMedicineOrder(incoming(), userId)
+          && incoming().status in ['pending_verification', 'demo_placed']
+          && incoming().createdAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(orderId)
+          && isValidMedicineOrder(incoming(), userId)
+          && existing().status != 'cancelled'
+          && incoming().status == 'cancelled'
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        allow delete: if false;
+      }
+
+      // Patient saved health tips
+      match /savedTips/{tipId} {
+        allow get: if isOwner(userId) && isValidId(tipId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(tipId)
+          && isValidSavedTip(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(tipId);
+      }
+
+      // Patient AI Health Assistant chat sessions
+      match /chatSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(sessionId)
+          && isValidChatSession(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(sessionId)
+          && isValidChatSession(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'language', 'lastMessage', 'messageCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(messageId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isOwner(userId)
+            && isValidId(messageId)
+            && isValidChatMessage(incoming(), userId)
+            && exists(/databases/$(database)/documents/users/$(userId)/chatSessions/$(sessionId))
+            && incoming().createdAt == request.time;
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(messageId);
+        }
+      }
+    }
+
+    // Write-only public contact submissions (no reads allowed from client)
+    match /contactSubmissions/{submissionId} {
+      allow read, update, delete: if false;
+      allow create: if isValidId(submissionId)
+        && isValidContactSubmission(incoming())
+        && incoming().createdAt == request.time;
+    }
+  }
+}
